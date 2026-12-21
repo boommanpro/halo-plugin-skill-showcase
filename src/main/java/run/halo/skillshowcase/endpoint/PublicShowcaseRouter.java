@@ -1,7 +1,5 @@
 package run.halo.skillshowcase.endpoint;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -9,7 +7,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.server.HandlerFunction;
@@ -18,9 +15,13 @@ import org.springframework.web.reactive.function.server.RouterFunctions;
 import org.springframework.web.reactive.function.server.ServerRequest;
 import org.springframework.web.reactive.function.server.ServerResponse;
 import reactor.core.publisher.Mono;
+import run.halo.skillshowcase.dto.PromptTopicVo;
+import run.halo.skillshowcase.dto.PromptVo;
 import run.halo.skillshowcase.dto.SkillCategoryVo;
 import run.halo.skillshowcase.dto.SkillVo;
 import run.halo.skillshowcase.extension.Skill;
+import run.halo.skillshowcase.service.PromptService;
+import run.halo.skillshowcase.service.PromptTopicService;
 import run.halo.skillshowcase.service.SkillCategoryService;
 import run.halo.skillshowcase.service.SkillService;
 import run.halo.skillshowcase.service.ZipExtractorService;
@@ -35,6 +36,8 @@ public class PublicShowcaseRouter implements RouterFunction<ServerResponse> {
 
     private final SkillService skillService;
     private final SkillCategoryService categoryService;
+    private final PromptService promptService;
+    private final PromptTopicService promptTopicService;
 
     @Override
     public Mono<HandlerFunction<ServerResponse>> route(ServerRequest request) {
@@ -45,9 +48,10 @@ public class PublicShowcaseRouter implements RouterFunction<ServerResponse> {
             return routeApi(request);
         }
 
-        // Public page routes
+        // /showcase/{name}...：只对外提供已发布包技能的文件，供主题页读取内容 / 预览演示站。
+        // 插件不自带前台页面，其余 /showcase 路径一律不处理（返回 404）
         if (path.startsWith(PUBLIC_PREFIX)) {
-            return routePage(request);
+            return routePackageFile(request);
         }
 
         return Mono.empty();
@@ -86,6 +90,12 @@ public class PublicShowcaseRouter implements RouterFunction<ServerResponse> {
         if (relativePath.equals("/skills") || relativePath.equals("/skills/")) {
             return Mono.just(this::listSkills);
         }
+        if (relativePath.equals("/prompt-topics") || relativePath.equals("/prompt-topics/")) {
+            return Mono.just(this::listPromptTopics);
+        }
+        if (relativePath.equals("/prompts") || relativePath.equals("/prompts/")) {
+            return Mono.just(this::listPrompts);
+        }
         if (relativePath.equals("/categories") || relativePath.equals("/categories/")) {
             return Mono.just(this::listCategories);
         }
@@ -105,104 +115,48 @@ public class PublicShowcaseRouter implements RouterFunction<ServerResponse> {
         return "";
     }
 
-    private Mono<HandlerFunction<ServerResponse>> routePage(ServerRequest request) {
-        String path = request.path();
-        String relativePath = path.substring(PUBLIC_PREFIX.length());
-
-        // Root showcase page - serve SPA app
-        if (relativePath.isEmpty() || relativePath.equals("/")) {
-            return Mono.just(this::serveShowcaseApp);
+    /**
+     * /showcase/{name} 与 /showcase/{name}/ 指向网站包的 index.html，
+     * /showcase/{name}/{file} 读取包内文件；其余路径不处理。
+     */
+    private Mono<HandlerFunction<ServerResponse>> routePackageFile(ServerRequest request) {
+        String relativePath = request.path().substring(PUBLIC_PREFIX.length());
+        if (!relativePath.startsWith("/") || relativePath.length() <= 1) {
+            return Mono.empty();
         }
 
-        // SPA routes: /showcase/skill/{name}, /showcase/categories, /showcase/stats, etc.
-        // These all serve the SPA shell, which handles routing client-side
-        if (relativePath.equals("/categories") || relativePath.equals("/stats") ||
-            relativePath.startsWith("/skill/") || relativePath.startsWith("/category/")) {
-            return Mono.just(this::serveShowcaseApp);
+        String afterSlash = relativePath.substring(1);
+        int nextSlash = afterSlash.indexOf("/");
+        String name = nextSlash < 0 ? afterSlash : afterSlash.substring(0, nextSlash);
+        if (name.isBlank()) {
+            return Mono.empty();
         }
-
-        // Package skill detail or file: /showcase/{name} or /showcase/{name}/...
-        if (relativePath.startsWith("/")) {
-            String afterSlash = relativePath.substring(1);
-            int nextSlash = afterSlash.indexOf('/');
-
-            if (nextSlash < 0) {
-                // /showcase/{name} - check if package skill, otherwise serve SPA
-                String name = afterSlash.endsWith("/") ? afterSlash.substring(0, afterSlash.length() - 1) : afterSlash;
-                request.attributes().put("name", name);
-                return Mono.just(this::serveSkillPageOrApp);
-            } else {
-                // /showcase/{name}/...
-                String name = afterSlash.substring(0, nextSlash);
-                String rest = afterSlash.substring(nextSlash + 1);
-                request.attributes().put("name", name);
-                request.attributes().put("rest", rest);
-
-                if (rest.isEmpty()) {
-                    return Mono.just(this::serveSkillPageOrIndex);
-                }
-                return Mono.just(this::serveShowcaseFile);
-            }
+        request.attributes().put("name", name);
+        if (nextSlash < 0) {
+            // /showcase/{name}
+            return Mono.just(this::servePackageIndex);
         }
-
-        return Mono.empty();
-    }
-
-    private Mono<ServerResponse> serveShowcaseApp(ServerRequest request) {
-        return loadHtmlResource("showcase/app.html");
-    }
-
-    private Mono<ServerResponse> serveSkillPageOrApp(ServerRequest request) {
-        String name = getPathVar(request, "name");
-        return skillService.getPublicByName(name)
-            .flatMap(skill -> {
-                if (SkillService.isPackageType(skill.sourceType())) {
-                    return servePackageSkillOrDetail(name);
-                }
-                return loadHtmlResource("showcase/app.html");
-            })
-            .switchIfEmpty(ServerResponse.notFound().build());
-    }
-
-    private Mono<ServerResponse> serveSkillPage(ServerRequest request) {
-        String name = getPathVar(request, "name");
-        return skillService.getPublicByName(name)
-            .flatMap(skill -> {
-                if (SkillService.isPackageType(skill.sourceType())) {
-                    return servePackageSkillOrDetail(name);
-                }
-                return loadHtmlResource("showcase/detail.html");
-            })
-            .switchIfEmpty(ServerResponse.notFound().build());
-    }
-
-    private Mono<ServerResponse> serveSkillPageOrIndex(ServerRequest request) {
-        String name = getPathVar(request, "name");
-        return skillService.getPublicByName(name)
-            .flatMap(skill -> {
-                if (SkillService.isPackageType(skill.sourceType())) {
-                    return servePackageSkillOrDetail(name);
-                }
-                return loadHtmlResource("showcase/detail.html");
-            })
-            .switchIfEmpty(ServerResponse.notFound().build());
+        // /showcase/{name}/ 或 /showcase/{name}/{file}
+        request.attributes().put("rest", afterSlash.substring(nextSlash + 1));
+        return Mono.just(this::serveShowcaseFile);
     }
 
     /**
-     * A package skill (uploaded ZIP or GitHub import) is either a website package
-     * (has index.html — previewed directly) or a skillhub-style package (markdown
-     * entry, no index.html — browsed via the VSCode-style detail page).
+     * 只有网站包（含 index.html）才有可直接打开的入口；
+     * skillhub 风格的项目包没有独立页面，由主题的详情页浏览。
      */
-    private Mono<ServerResponse> servePackageSkillOrDetail(String name) {
-        Path dir = skillService.skillDir(name);
-        if (!Files.isDirectory(dir)) {
-            return ServerResponse.notFound().build();
-        }
-        Path index = dir.resolve("index.html");
-        if (Files.isRegularFile(index)) {
-            return writeFile(index);
-        }
-        return loadHtmlResource("showcase/detail.html");
+    private Mono<ServerResponse> servePackageIndex(ServerRequest request) {
+        String name = getPathVar(request, "name");
+        return skillService.getPublicByName(name)
+            .filter(s -> SkillService.isPackageType(s.sourceType()))
+            .flatMap(s -> {
+                Path dir = skillService.skillDir(name);
+                Path index = dir.resolve("index.html");
+                return Files.isRegularFile(index)
+                    ? writeFile(index)
+                    : ServerResponse.<ServerResponse>notFound().build();
+            })
+            .switchIfEmpty(ServerResponse.notFound().build());
     }
 
     private Mono<ServerResponse> listSkills(ServerRequest request) {
@@ -222,6 +176,16 @@ public class PublicShowcaseRouter implements RouterFunction<ServerResponse> {
 
     private Mono<ServerResponse> listCategories(ServerRequest request) {
         return ServerResponse.ok().body(categoryService.listAll(), SkillCategoryVo.class);
+    }
+
+    private Mono<ServerResponse> listPromptTopics(ServerRequest request) {
+        return ServerResponse.ok().body(promptTopicService.listPublic(), PromptTopicVo.class);
+    }
+
+    private Mono<ServerResponse> listPrompts(ServerRequest request) {
+        // 只返回已发布的提示词；topic 为空时返回全部
+        String topic = request.queryParam("topic").orElse(null);
+        return ServerResponse.ok().body(promptService.listPublished(topic), PromptVo.class);
     }
 
     private Mono<ServerResponse> getStats(ServerRequest request) {
@@ -331,7 +295,7 @@ public class PublicShowcaseRouter implements RouterFunction<ServerResponse> {
         String rest = request.attributes().getOrDefault("rest", "").toString();
 
         if (rest.isEmpty()) {
-            return serveSkillPageOrIndex(request);
+            return servePackageIndex(request);
         }
 
         String safe = ZipExtractorService.sanitizeForUrlPath(rest);
@@ -350,23 +314,6 @@ public class PublicShowcaseRouter implements RouterFunction<ServerResponse> {
                 return writeFile(target);
             })
             .switchIfEmpty(ServerResponse.notFound().build());
-    }
-
-    private Mono<ServerResponse> loadHtmlResource(String resourcePath) {
-        ClassLoader classLoader = getClass().getClassLoader();
-        try (java.io.InputStream is = classLoader.getResourceAsStream(resourcePath)) {
-            if (is == null) {
-                log.error("Resource not found: {}", resourcePath);
-                return ServerResponse.notFound().build();
-            }
-            String content = new String(is.readAllBytes(), StandardCharsets.UTF_8);
-            return ServerResponse.ok()
-                .contentType(MediaType.parseMediaType("text/html;charset=utf-8"))
-                .bodyValue(content);
-        } catch (IOException e) {
-            log.error("Failed to load resource: {}", resourcePath, e);
-            return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR).bodyValue("Failed to load page");
-        }
     }
 
     private Mono<ServerResponse> writeFile(Path file) {

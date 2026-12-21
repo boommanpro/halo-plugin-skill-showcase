@@ -1,6 +1,6 @@
 # Halo Plugin Skill Showcase
 
-在 [Halo](https://halo.run) 博客中管理和展示技能作品集（Skill），支持 **GitHub 仓库导入**、**Markdown 文档**、**ZIP 演示站 / 项目包** 和 **外链** 四种内容形态，内置一套完整的前端展示页面。
+在 [Halo](https://halo.run) 博客中管理技能作品集（Skill），支持 **GitHub 仓库导入**、**Markdown 文档**、**ZIP 演示站 / 项目包** 和 **外链** 四种内容形态；前台展示由主题模板页负责，插件提供数据接口与技能包文件。从 0.3.0 起支持**按主题收藏提示词**（Prompt），前台一键复制。
 
 > 在线示例：<https://boommanpro.cn/skill>
 
@@ -24,14 +24,17 @@
   - ZIP 类型支持**在线更新**（重新上传替换，slug 不变）
   - 所有类型均支持**预览**
   - 标签可直接内联编辑，分类可配置显示名
-- **前台展示页**
-  - 技能卡片列表（分类筛选 + 搜索 + 排序 + 浏览/下载计数）
-  - 详情页：文件树 + Markdown/代码渲染 + 下载 + 安装命令
-    - GitHub 来源优先展示 `npx skills add` 命令（自动适配 Claude Code / ZCode / Cursor 等 75+ 客户端）
-    - 同时提供 bash / PowerShell 平台命令（从本站 `/showcase-api/skills/{name}/download` 下载解压）
+- **前台数据接口（供主题模板页使用）**
+  - 已发布的技能列表（分类筛选）、详情、文件树、ZIP 下载、相关技能推荐与平台统计
+  - 技能包文件通过 `/showcase/{name}/{path}` 读取（ZIP 上传 / GitHub 导入），网站包的 `/showcase/{name}/` 即其 `index.html`
   - 浏览量 / 下载量自动统计（`/showcase-api/skills/{name}/view` 埋点）
-  - 数据统计页、相关技能推荐、亮/暗色模式自适应、响应式布局
-- **示例集成**：可直接挂在主题下作为自定义页面（如下方示例网站的 `/skill`），也可使用插件自带的 `/showcase` 页面
+  - 插件不自带前台页面（0.3.1 起移除 `/showcase` 下的内置页面，见下方「前台展示」）
+- **Prompt 收藏（0.3.0 新增）**
+  - 按「主题」收纳提示词，一个主题下可放多条；每条含标题、正文、说明、标签、来源链接
+  - 管理端独立的「Prompt 收藏」页签：主题管理、提示词增删改查、发布 / 下架、主题筛选与搜索
+  - 主题下还有提示词时不可删除，避免出现没有主题的孤儿提示词
+  - 主题模板页按主题浏览（如示例站的 `/skill#/prompts`），正文一键复制、可展开
+- **示例集成**：直接挂在主题下作为自定义页面（如下方示例网站的 `/skill`）
 
 ## 环境要求
 
@@ -53,6 +56,7 @@
 
 - **Skill 管理**：创建/编辑/删除 Skill，选择分类、填写标签与描述、控制发布状态
 - **Category 管理**：维护分类（显示名、图标等）
+- **Prompt 收藏**：先建主题（名称、图标、颜色、排序），再在主题下新增提示词；未发布的提示词前台不可见
 
 #### 创建 Skill
 
@@ -65,17 +69,14 @@
 
 ### 3. 前台展示
 
-插件提供两种前台方案：
-
-**方案 A：插件自带页面（默认）**
-访问 `{站点地址}/showcase` 即可使用内置的 SkillHub 列表 / 详情 / 统计页面。
-
-**方案 B：集成到主题自定义页面（推荐作为站点一级页面）**
-在主题的 `theme.yaml` 中注册 `skill` 自定义模板，然后在 Halo 后台「页面」创建页面并选择对应模板即可。示例站点的实现方式即为该方案。
-- 主题模板通过 `SkillFinder` Bean 读取已发布的 Skill 数据
-- 详见本仓库配套主题 `halo-theme-chirpy` 的 `templates/skill.html`
+前台由**主题自定义页面**提供：在主题的 `theme.yaml` 中注册自定义模板（如 `skill`），然后在 Halo 后台「页面」创建页面并选择对应模板即可。示例站点的实现方式即为该方案。
+- 主题模板通过 `SkillFinder` Bean 或下方的公开接口读取已发布的 Skill / Prompt 数据
+- 技能包文件（Markdown、代码、演示站资源）由插件从 `/showcase/{name}/{path}` 提供
+- 示例站点使用的是 `halo-theme-boommanpro` 的 `templates/skill.html`；`halo-theme-chirpy` 的 `templates/skill.html` 可作参考
 
 > 注意：页面的自定义模板值存的是**模板名称**（如 `skill`），不是模板文件路径（如 `templates/skill.html`），配置错误会导致回退到默认模板。
+
+> 0.3.1 起插件不再自带前台页面：`/showcase`、`/showcase/prompts`、`/showcase/categories`、`/showcase/stats` 等地址一律返回 404；`/showcase/{name}` 与 `/showcase/{name}/` 只在技能是网站包（含 `index.html`）时返回该文件，其余情况也是 404。
 
 ## 示例项目
 
@@ -85,7 +86,6 @@
 
 - 技能卡片列表与分类筛选
 - Skill 详情页（Markdown 渲染 + ZIP 演示站 iframe 预览）
-- 数据统计概览
 
 ### ZIP 包结构示例
 
@@ -122,6 +122,15 @@ my-skill.zip
 | GET | `/showcase-api/skills/{name}/related` | 相关技能推荐 |
 | GET | `/showcase-api/categories` | 分类列表 |
 | GET | `/showcase-api/stats` | 平台统计 |
+| GET | `/showcase-api/prompt-topics` | 至少有一条已发布提示词的主题（含提示词数） |
+| GET | `/showcase-api/prompts` | 已发布的提示词列表（支持 `?topic=` 筛选） |
+
+技能包文件不走 `/showcase-api`，直接按原始路径读取：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/showcase/{name}/{path}` | 已发布的 ZIP / GitHub 导入技能的包内文件 |
+| GET | `/showcase/{name}/` | 网站包的 `index.html`（项目包没有这个入口，返回 404） |
 
 ## 本地构建
 
@@ -155,13 +164,12 @@ Halo 版本与本地端口在 `build.gradle` 的 `halo { version = '2.25.0'; por
 ```text
 .
 ├── src/main/java/run/halo/skillshowcase
-│   ├── SkillShowcasePlugin.java       # 插件入口，注册 Skill / SkillCategory
-│   ├── extension/                     # Skill、SkillCategory 自定义模型
-│   ├── endpoint/                      # 管理端 API + 公开路由（/showcase、/showcase-api）
+│   ├── SkillShowcasePlugin.java       # 插件入口，注册 Skill / SkillCategory / PromptTopic / Prompt
+│   ├── extension/                     # Skill、SkillCategory、PromptTopic、Prompt 自定义模型
+│   ├── endpoint/                      # 管理端 API + 公开路由（/showcase-api 接口、/showcase/{name} 技能包文件）
 │   ├── service/                       # 业务逻辑、ZIP 存储与解压
-│   ├── finder/SkillFinder.java        # 供主题模板读取数据
-│   └── resources/showcase/            # 内置前台 SPA 页面
-├── ui/                                # 管理端 Vue 组件（SkillListTab 等）
+│   └── finder/SkillFinder.java        # 供主题模板读取数据
+├── ui/                                # 管理端 Vue 组件（SkillListTab、PromptCollectionTab 等）
 └── src/test/                          # 集成测试
 ```
 
