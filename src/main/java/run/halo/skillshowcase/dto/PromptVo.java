@@ -14,6 +14,7 @@ public record PromptVo(
         String content,
         String description,
         List<String> tags,
+        String sourceName,
         String sourceUrl,
         Integer sortOrder,
         Boolean published,

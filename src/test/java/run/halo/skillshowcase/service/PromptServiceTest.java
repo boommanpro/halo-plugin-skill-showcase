@@ -110,14 +110,44 @@ class PromptServiceTest {
 
         Prompt incoming = prompt("p1", "writing", false, 5);
         incoming.getSpec().setContent("new content");
+        incoming.getSpec().setSourceName("炼金台 @Timojoy713");
         PromptVo vo = promptService.update("p1", incoming).block();
 
         assertThat(vo).isNotNull();
         assertThat(vo.published()).isFalse();
         assertThat(vo.content()).isEqualTo("new content");
+        assertThat(vo.sourceName()).isEqualTo("炼金台 @Timojoy713");
         assertThat(incoming.getMetadata().getVersion()).isEqualTo(3L);
         assertThat(incoming.getSpec().getCreatedAt()).isEqualTo(createdAt);
         assertThat(incoming.getSpec().getUpdatedAt()).isNotNull();
+    }
+
+    @Test
+    void sourceIsKeptAndBlankSourceIsNormalized() {
+        when(client.fetch(eq(PromptTopic.class), eq("writing"))).thenReturn(Mono.just(writing));
+        Prompt prompt = prompt("p1", "writing", true, 0);
+        prompt.getSpec().setSourceName("炼金台 @Timojoy713");
+        prompt.getSpec().setSourceUrl("  ");
+
+        PromptVo vo = promptService.create(prompt).block();
+
+        assertThat(vo).isNotNull();
+        assertThat(vo.sourceName()).isEqualTo("炼金台 @Timojoy713");
+        // 空白链接存成 null，前台只用判断有没有值
+        assertThat(vo.sourceUrl()).isNull();
+        assertThat(prompt.getSpec().getSourceUrl()).isNull();
+    }
+
+    @Test
+    void getPublicByNameHidesUnpublishedAndMissing() {
+        when(client.fetch(eq(Prompt.class), eq("p1"))).thenReturn(Mono.just(prompt("p1", "writing", true, 0)));
+        when(client.fetch(eq(Prompt.class), eq("draft"))).thenReturn(Mono.just(prompt("draft", "writing", false, 0)));
+
+        assertThat(promptService.getPublicByName("p1").block()).isNotNull()
+            .extracting(PromptVo::name).isEqualTo("p1");
+        // 未发布与不存在对前台一个样
+        assertThat(promptService.getPublicByName("draft").block()).isNull();
+        assertThat(promptService.getPublicByName("nope").block()).isNull();
     }
 
     @Test

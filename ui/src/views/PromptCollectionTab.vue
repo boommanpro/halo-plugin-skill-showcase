@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ref, onMounted, computed } from "vue";
 import axios from "axios";
-import { VButton, VTag, VSpace, Toast } from "@halo-dev/components";
+import { VButton, VTag, VSpace, VDropdown, VDropdownItem, Toast } from "@halo-dev/components";
 import PromptEditorDialog from "./PromptEditorDialog.vue";
 import PromptTopicManager from "./PromptTopicManager.vue";
+import { copyToClipboard, promptPageUrl, promptRawUrl, type PromptLinkKind } from "../utils/promptLinks";
 
 const apiBase = "/apis/console.api.skill-showcase.halo.run/v1alpha1";
 
@@ -110,6 +111,7 @@ function toSpec(p: any, patch: Record<string, any>) {
     content: p.content,
     description: p.description,
     tags: p.tags || [],
+    sourceName: p.sourceName,
     sourceUrl: p.sourceUrl,
     sortOrder: p.sortOrder ?? 0,
     published: p.published ?? true,
@@ -122,6 +124,30 @@ function toSpec(p: any, patch: Record<string, any>) {
 function getTopicName(topicId: string) {
   const topic = topics.value.find((t) => t.name === topicId);
   return topic?.displayName || topicId;
+}
+
+// 没填来源名称、只填了链接时，至少显示对方的主机名
+function sourceLabel(prompt: any) {
+  if (prompt.sourceName) return `来源：${prompt.sourceName}`;
+  if (!prompt.sourceUrl) return "";
+  try {
+    return `来源：${new URL(prompt.sourceUrl).host}`;
+  } catch {
+    return "来源：链接";
+  }
+}
+
+async function copyLink(prompt: any, kind: PromptLinkKind) {
+  const url = kind === "raw" ? promptRawUrl(prompt.name) : promptPageUrl(prompt.name);
+  if (!(await copyToClipboard(url))) {
+    Toast.error("复制失败，请手动复制：" + url);
+    return;
+  }
+  if (prompt.published === false) {
+    Toast.warning("链接已复制；该提示词未发布，链接暂时打不开");
+  } else {
+    Toast.success("链接已复制");
+  }
 }
 
 onMounted(refreshAll);
@@ -160,7 +186,7 @@ onMounted(refreshAll);
             <th>标签</th>
             <th style="width: 80px">排序</th>
             <th style="width: 80px">发布</th>
-            <th style="width: 170px; min-width: 170px">操作</th>
+            <th style="width: 250px; min-width: 250px">操作</th>
           </tr>
         </thead>
         <tbody>
@@ -177,6 +203,7 @@ onMounted(refreshAll);
             <td>
               <div class="prompt-name">{{ prompt.displayName }}</div>
               <div class="prompt-summary">{{ prompt.description || prompt.content }}</div>
+              <div v-if="sourceLabel(prompt)" class="prompt-source">{{ sourceLabel(prompt) }}</div>
             </td>
             <td>
               <VTag>{{ getTopicName(prompt.topic) }}</VTag>
@@ -208,6 +235,13 @@ onMounted(refreshAll);
                 <VButton size="sm" type="danger" @click="handleDelete(prompt)">
                   删除
                 </VButton>
+                <VDropdown placement="left-start" :distance="6">
+                  <VButton size="sm">链接 ▾</VButton>
+                  <template #popper>
+                    <VDropdownItem @click="copyLink(prompt, 'page')">复制页面链接</VDropdownItem>
+                    <VDropdownItem @click="copyLink(prompt, 'raw')">复制原文链接</VDropdownItem>
+                  </template>
+                </VDropdown>
               </VSpace>
             </td>
           </tr>
@@ -314,6 +348,11 @@ onMounted(refreshAll);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.prompt-source {
+  font-size: 12px;
+  color: var(--color-text-secondary, #9ca3af);
+  margin-top: 2px;
 }
 .tags-cell {
   display: flex;

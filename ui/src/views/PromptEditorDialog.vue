@@ -26,6 +26,7 @@ function emptyForm() {
     content: "",
     tags: [] as string[],
     tagInput: "",
+    sourceName: "",
     sourceUrl: "",
     sortOrder: 0,
     published: true,
@@ -45,6 +46,7 @@ watch(
         content: p.content || "",
         tags: [...(p.tags || [])],
         tagInput: "",
+        sourceName: p.sourceName || "",
         sourceUrl: p.sourceUrl || "",
         sortOrder: p.sortOrder ?? 0,
         published: p.published ?? true,
@@ -107,6 +109,7 @@ async function save() {
         content: form.value.content,
         description: form.value.description,
         tags: form.value.tags,
+        sourceName: form.value.sourceName,
         sourceUrl: form.value.sourceUrl,
         sortOrder: form.value.sortOrder,
         published: form.value.published,
@@ -196,9 +199,19 @@ function errorMessage(e: any, fallback: string) {
             />
           </div>
         </div>
-        <div class="form-group">
-          <label>来源链接</label>
-          <input v-model="form.sourceUrl" type="text" placeholder="https://... （可选，收藏出处）" />
+        <div class="form-row">
+          <div class="form-group">
+            <label>来源名称</label>
+            <input
+              v-model="form.sourceName"
+              type="text"
+              placeholder="例如：炼金台 @Timojoy713"
+            />
+          </div>
+          <div class="form-group">
+            <label>来源链接</label>
+            <input v-model="form.sourceUrl" type="text" placeholder="https://... （可选）" />
+          </div>
         </div>
         <div class="form-group checkbox">
           <label>

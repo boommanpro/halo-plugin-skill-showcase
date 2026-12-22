@@ -49,7 +49,13 @@ public class Prompt extends AbstractExtension {
         private List<String> tags = new ArrayList<>();
 
         /**
-         * 提示词的来源链接，收藏自他人时标注出处。
+         * 来源名称：这条提示词是谁的、出自哪里，例如作者、公众号或文章标题。
+         */
+        @Schema(maxLength = 100)
+        private String sourceName;
+
+        /**
+         * 来源链接，收藏自他人时标注出处；可与 sourceName 搭配，也可单独使用。
          */
         @Schema(maxLength = 500)
         private String sourceUrl;

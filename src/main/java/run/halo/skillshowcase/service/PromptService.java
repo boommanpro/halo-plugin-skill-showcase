@@ -76,6 +76,13 @@ public class PromptService {
         return client.fetch(Prompt.class, name).flatMap(this::toVo);
     }
 
+    /** 前台用：只返回已发布的提示词；未发布和不存在一样返回空。 */
+    public Mono<PromptVo> getPublicByName(String name) {
+        return client.fetch(Prompt.class, name)
+            .filter(p -> p.getSpec() != null && Boolean.TRUE.equals(p.getSpec().getPublished()))
+            .flatMap(this::toVo);
+    }
+
     /** 管理端用：全部提示词；topic 非空时只返回该主题下的。 */
     public Mono<List<PromptVo>> listAll(String topic) {
         return list(false, topic);
@@ -142,6 +149,13 @@ public class PromptService {
         if (spec.getPublished() == null) {
             spec.setPublished(true);
         }
+        // 来源留空时存 null，前台不用再区分 "" 和 null
+        spec.setSourceName(blankToNull(spec.getSourceName()));
+        spec.setSourceUrl(blankToNull(spec.getSourceUrl()));
+    }
+
+    private static String blankToNull(String value) {
+        return isBlank(value) ? null : value;
     }
 
     private static boolean isBlank(String value) {
@@ -163,6 +177,7 @@ public class PromptService {
             spec.getContent(),
             spec.getDescription(),
             spec.getTags(),
+            spec.getSourceName(),
             spec.getSourceUrl(),
             spec.getSortOrder(),
             spec.getPublished(),

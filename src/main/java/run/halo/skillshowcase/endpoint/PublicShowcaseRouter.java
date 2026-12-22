@@ -1,5 +1,6 @@
 package run.halo.skillshowcase.endpoint;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -96,6 +97,17 @@ public class PublicShowcaseRouter implements RouterFunction<ServerResponse> {
         if (relativePath.equals("/prompts") || relativePath.equals("/prompts/")) {
             return Mono.just(this::listPrompts);
         }
+        // 单条提示词：先匹配更具体的原文链接，再匹配单条 JSON
+        if (relativePath.matches("/prompts/[^/]+/raw")) {
+            String name = extractPathSegment(relativePath, 2);
+            request.attributes().put("name", name);
+            return Mono.just(this::getPromptRaw);
+        }
+        if (relativePath.matches("/prompts/[^/]+")) {
+            String name = extractPathSegment(relativePath, 2);
+            request.attributes().put("name", name);
+            return Mono.just(this::getPrompt);
+        }
         if (relativePath.equals("/categories") || relativePath.equals("/categories/")) {
             return Mono.just(this::listCategories);
         }
@@ -186,6 +198,27 @@ public class PublicShowcaseRouter implements RouterFunction<ServerResponse> {
         // 只返回已发布的提示词；topic 为空时返回全部
         String topic = request.queryParam("topic").orElse(null);
         return ServerResponse.ok().body(promptService.listPublished(topic), PromptVo.class);
+    }
+
+    private Mono<ServerResponse> getPrompt(ServerRequest request) {
+        String name = getPathVar(request, "name");
+        return promptService.getPublicByName(name)
+            .flatMap(vo -> ServerResponse.ok().bodyValue(vo))
+            .switchIfEmpty(ServerResponse.notFound().build());
+    }
+
+    /**
+     * 提示词原文：text/plain 原样返回正文，供 AI 工具、curl 或脚本直接读取。
+     * 未发布的提示词与不存在的一样返回 404。
+     */
+    private Mono<ServerResponse> getPromptRaw(ServerRequest request) {
+        String name = getPathVar(request, "name");
+        return promptService.getPublicByName(name)
+            .flatMap(vo -> ServerResponse.ok()
+                .contentType(new MediaType("text", "plain", StandardCharsets.UTF_8))
+                .header("X-Content-Type-Options", "nosniff")
+                .bodyValue(vo.content() == null ? "" : vo.content()))
+            .switchIfEmpty(ServerResponse.notFound().build());
     }
 
     private Mono<ServerResponse> getStats(ServerRequest request) {

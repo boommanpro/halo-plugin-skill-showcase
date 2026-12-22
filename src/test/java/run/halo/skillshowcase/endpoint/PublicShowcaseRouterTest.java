@@ -5,7 +5,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -14,10 +14,12 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.http.MediaType;
 import org.springframework.web.reactive.function.server.HandlerFunction;
 import org.springframework.web.reactive.function.server.ServerRequest;
 import org.springframework.web.reactive.function.server.ServerResponse;
 import reactor.core.publisher.Mono;
+import run.halo.skillshowcase.dto.PromptVo;
 import run.halo.skillshowcase.dto.SkillVo;
 import run.halo.skillshowcase.service.PromptService;
 import run.halo.skillshowcase.service.PromptTopicService;
@@ -56,6 +58,7 @@ class PublicShowcaseRouterTest {
         request = mock(ServerRequest.class);
         when(request.attributes()).thenReturn(attributes);
         when(skillService.getPublicByName(anyString())).thenReturn(Mono.empty());
+        when(promptService.getPublicByName(anyString())).thenReturn(Mono.empty());
         when(skillService.skillDir(anyString())).thenReturn(skillDir);
     }
 
@@ -78,6 +81,31 @@ class PublicShowcaseRouterTest {
 
         assertThat(serve("/showcase-api/prompts")).isEqualTo(OK);
         assertThat(serve("/showcase-api/prompt-topics")).isEqualTo(OK);
+    }
+
+    @Test
+    void singlePromptAndRawAreServed() throws Exception {
+        when(promptService.getPublicByName("p1"))
+            .thenReturn(Mono.just(prompt("p1", "你是一名周报助手")));
+
+        assertThat(serve("/showcase-api/prompts/p1")).isEqualTo(OK);
+        assertThat(attributes).containsEntry("name", "p1");
+
+        ServerResponse raw = handle("/showcase-api/prompts/p1/raw");
+        assertThat(raw.statusCode().value()).isEqualTo(OK);
+        assertThat(attributes).containsEntry("name", "p1");
+        // 原文必须是带 UTF-8 的纯文本，否则中文正文在浏览器里会乱码
+        MediaType type = raw.headers().getContentType();
+        assertThat(type).isNotNull();
+        assertThat(type.isCompatibleWith(MediaType.TEXT_PLAIN)).isTrue();
+        assertThat(type.getCharset()).isEqualTo(StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void missingOrUnpublishedPromptIsNotFound() throws Exception {
+        // service 对未发布和不存在都返回空，路由层一律 404
+        assertThat(serve("/showcase-api/prompts/nope")).isEqualTo(NOT_FOUND);
+        assertThat(serve("/showcase-api/prompts/nope/raw")).isEqualTo(NOT_FOUND);
     }
 
     @Test
@@ -135,15 +163,25 @@ class PublicShowcaseRouterTest {
         return vo;
     }
 
+    private static PromptVo prompt(String name, String content) {
+        return new PromptVo(name, 1L, "prompt " + name, "writing", "写作", "✍", "#000",
+            content, null, List.of(), "炼金台 @Timojoy713", null, 0, true, null, null);
+    }
+
     /** 走完路由并执行处理器，返回状态码；没有匹配的路由时返回 NO_ROUTE。 */
     private int serve(String path) throws Exception {
+        ServerResponse response = handle(path);
+        return response == null ? NO_ROUTE : response.statusCode().value();
+    }
+
+    private ServerResponse handle(String path) throws Exception {
         HandlerFunction<ServerResponse> handler = route(path).block();
         if (handler == null) {
-            return NO_ROUTE;
+            return null;
         }
         ServerResponse response = handler.handle(request).block();
         assertThat(response).as(path).isNotNull();
-        return response.statusCode().value();
+        return response;
     }
 
     private Mono<HandlerFunction<ServerResponse>> route(String path) {
