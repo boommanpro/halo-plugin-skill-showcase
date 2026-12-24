@@ -14,9 +14,9 @@ spec:
   logo: "logo.png"
   homepage: "https://github.com/boommanpro/halo-plugin-skill-showcase"
   displayName: "Skill 展示"
-  description: "在 Halo 博客中管理和展示技能作品集：GitHub 一键导入与同步、Markdown、ZIP 演示站和外链，前台支持一键安装命令与下载统计；并支持按主题收藏提示词，可标注来源，每条提示词都有可分享的页面链接与原文链接，前台一键复制"
+  description: "在 Halo 博客中管理和展示技能作品集：GitHub 一键导入与同步、Markdown、ZIP 演示站和外链，前台支持一键安装命令与下载统计；并支持按主题收藏提示词，可标注来源，前台一键复制。每条提示词、每个技能都有可分享的真实地址，发到聊天软件时显示的是它自己的标题，另有提示词原文链接"
   license:
   - name: "MIT"
     url: "https://opensource.org/licenses/MIT"
-  version: "0.4.0"
+  version: "0.5.0"
 ...

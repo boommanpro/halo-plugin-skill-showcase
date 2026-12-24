@@ -1,6 +1,6 @@
 # Halo Plugin Skill Showcase
 
-在 [Halo](https://halo.run) 博客中管理技能作品集（Skill），支持 **GitHub 仓库导入**、**Markdown 文档**、**ZIP 演示站 / 项目包** 和 **外链** 四种内容形态；前台展示由主题模板页负责，插件提供数据接口与技能包文件。从 0.3.0 起支持**按主题收藏提示词**（Prompt），前台一键复制；0.4.0 起提示词可以**标注来源**，并且每条都有可分享的**页面链接**和**原文链接**。
+在 [Halo](https://halo.run) 博客中管理技能作品集（Skill），支持 **GitHub 仓库导入**、**Markdown 文档**、**ZIP 演示站 / 项目包** 和 **外链** 四种内容形态；前台展示由主题模板页负责，插件提供数据接口与技能包文件。从 0.3.0 起支持**按主题收藏提示词**（Prompt），前台一键复制；0.4.0 起提示词可以**标注来源**，并且每条都有可分享的**页面链接**和**原文链接**；0.5.0 起技能库的每个视图都有**真实地址**，链接发到聊天软件时显示的是这一条自己的标题，不再是整个技能库的标题。
 
 > 在线示例：<https://boommanpro.cn/skill>
 
@@ -33,12 +33,17 @@
   - 按「主题」收纳提示词，一个主题下可放多条；每条含标题、正文、说明、标签、来源名称、来源链接
   - 管理端独立的「Prompt 收藏」页签：主题管理、提示词增删改查、发布 / 下架、主题筛选与搜索
   - 主题下还有提示词时不可删除，避免出现没有主题的孤儿提示词
-  - 主题模板页按主题浏览（如示例站的 `/skill#/prompts`），正文一键复制、可展开
+  - 主题模板页按主题浏览（如示例站的 `/skill/prompts`），正文一键复制、可展开
 - **提示词的来源与链接（0.4.0 新增）**
   - 来源 = 来源名称 + 来源链接（都可选）：前台显示「来源：名称 ↗」，只填名称时是不可点的文字，只填链接时仍是「来源 ↗」
-  - 页面链接：主题模板页里这条提示词的独立视图（示例站 `/skill#/p/{name}`），全文展开，适合分享给人
+  - 页面链接：主题模板页里这条提示词的独立视图（示例站 `/skill/p/{name}`），全文展开，适合分享给人
   - 原文链接：`/showcase-api/prompts/{name}/raw`，`text/plain` 原样返回正文，可以直接丢给 AI 工具、`curl` 或脚本
   - 管理端列表的「链接 ▾」可一键复制两种链接；未发布的提示词两种链接都是 404
+- **可分享的真实地址（0.5.0 新增）**
+  - 技能库页面的每个视图都有不带 `#` 的地址：`/{页面 slug}/prompts`（提示词列表）、`/pt/{主题}`、`/c/{分类}`、`/p/{提示词}`、`/d/{技能}`
+  - 这些地址由插件按路径渲染主题的 `skill` 模板，并把这一条的标题和摘要交给模板输出 `<title>`、Open Graph 标签；聊天软件、社交平台的抓取方不执行脚本，也能拿到这一条自己的标题和摘要
+  - 条目的正文也随页面输出了一份，不执行脚本的访客和搜索引擎都能读到
+  - 页面路径以「选了 `skill` 模板的已发布页面」的 slug 为准，主题页 slug 改了也跟着对；当前主题没有 `skill` 模板时，这些地址退回页面本身
 - **示例集成**：直接挂在主题下作为自定义页面（如下方示例网站的 `/skill`）
 
 ## 环境要求
@@ -80,6 +85,41 @@
 - 示例站点使用的是 `halo-theme-boommanpro` 的 `templates/skill.html`；`halo-theme-chirpy` 的 `templates/skill.html` 可作参考
 
 > 注意：页面的自定义模板值存的是**模板名称**（如 `skill`），不是模板文件路径（如 `templates/skill.html`），配置错误会导致回退到默认模板。
+
+#### 真实地址与分享预览（主题模板需要配合）
+
+页面里的站内跳转如果用 hash 路由（`/skill#/p/xxx`），`#` 后面的部分不会发给服务器，分享出去只能显示 `/skill` 自己的标题。插件从 0.5.0 起接管技能库页面下的真实地址，主题模板这样配合即可：
+
+| 地址 | 视图 | 模型变量 `skillRoute` 里的标题 |
+|---|---|---|
+| `/{页面 slug}/prompts` | 提示词列表 | `提示词 · 技能库` |
+| `/{页面 slug}/pt/{主题 name}` | 某个主题下的提示词 | `{主题名} · 提示词` |
+| `/{页面 slug}/c/{分类 name}` | 某个分类下的技能 | `{分类名} · 技能库` |
+| `/{页面 slug}/p/{提示词 name}` | 单条提示词 | `{提示词标题} · 提示词` |
+| `/{页面 slug}/d/{技能 name}` | 单个技能 | `{技能名} · 技能` |
+
+- 页面 slug 取的是**选了 `skill` 模板的已发布页面**；页面没发布、被回收，或者选了别的模板，这些地址都不生效（404）
+- 渲染用的是主题的 `skill` 模板（`templates/skill.html`），模型里有 `singlePage`（页面本身）和 `skillRoute`（下表）；当前主题没有这个模板时，这些地址跳回页面本身
+- 条目不存在或未发布时照样渲染页面（脚本可以给出提示和返回按钮），但状态码是 404，并带 `noindex` 模型变量，抓取方不会生成预览
+
+`skillRoute` 的字段：
+
+| 字段 | 含义 |
+|---|---|
+| `base` | 技能库页面的路径，如 `/skill`；主题页 slug 改了跟着变 |
+| `path` | 当前视图相对 `base` 的路径，如 `/p/xxx`、`/prompts`；主题用它决定首屏渲染哪个视图 |
+| `kind` | `prompt` / `skill` / `topic` / `category` / `prompts` |
+| `name` | 条目的 name；列表视图为空 |
+| `found` | 条目存在且已发布；false 时只有 `title`、`type`、空的 `description` 和 `body` |
+| `heading` | 条目自己的标题，不带视图名和站点名 |
+| `title` | 页面标题，不带站点名；主题在后面拼站点名，格式与文章页一致 |
+| `description` | 分享摘要：提示词 / 技能的说明，没填说明时取正文开头；主题没写说明时是一句兜底 |
+| `type` | Open Graph 类型：单条提示词 / 技能是 `article`，其余是 `website` |
+| `body` | 条目正文：提示词是全文，技能是简介；列表视图为空 |
+
+> 模型里故意不带 `_templateId`：带了的话 Halo 会按这个页面的摘要重写 `<meta name="description">`，分享出去的摘要又变回通用的。
+
+> 旧的 hash 链接（`/skill#/p/xxx`）是否还能用由主题决定；`halo-theme-boommanpro` 从 1.8.0 起会在页面里把它换成对应的真实地址。
 
 > 0.3.1 起插件不再自带前台页面：`/showcase`、`/showcase/prompts`、`/showcase/categories`、`/showcase/stats` 等地址一律返回 404；`/showcase/{name}` 与 `/showcase/{name}/` 只在技能是网站包（含 `index.html`）时返回该文件，其余情况也是 404。
 
@@ -139,6 +179,16 @@ my-skill.zip
 | GET | `/showcase/{name}/{path}` | 已发布的 ZIP / GitHub 导入技能的包内文件 |
 | GET | `/showcase/{name}/` | 网站包的 `index.html`（项目包没有这个入口，返回 404） |
 
+技能库页面的视图地址返回的是 HTML（主题的 `skill` 模板），不是数据接口，见上方「真实地址与分享预览」：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/{页面 slug}/prompts` | 提示词列表 |
+| GET | `/{页面 slug}/pt/{name}` | 某个主题下的提示词 |
+| GET | `/{页面 slug}/c/{name}` | 某个分类下的技能 |
+| GET | `/{页面 slug}/p/{name}` | 单条提示词；未发布或不存在返回 404 |
+| GET | `/{页面 slug}/d/{name}` | 单个技能；未发布或不存在返回 404 |
+
 ## 本地构建
 
 ```bash
@@ -173,7 +223,7 @@ Halo 版本与本地端口在 `build.gradle` 的 `halo { version = '2.25.0'; por
 ├── src/main/java/run/halo/skillshowcase
 │   ├── SkillShowcasePlugin.java       # 插件入口，注册 Skill / SkillCategory / PromptTopic / Prompt
 │   ├── extension/                     # Skill、SkillCategory、PromptTopic、Prompt 自定义模型
-│   ├── endpoint/                      # 管理端 API + 公开路由（/showcase-api 接口、/showcase/{name} 技能包文件）
+│   ├── endpoint/                      # 管理端 API + 公开路由（/showcase-api 接口、/showcase/{name} 技能包文件、技能库页面的真实地址）
 │   ├── service/                       # 业务逻辑、ZIP 存储与解压
 │   └── finder/SkillFinder.java        # 供主题模板读取数据
 ├── ui/                                # 管理端 Vue 组件（SkillListTab、PromptCollectionTab 等）
