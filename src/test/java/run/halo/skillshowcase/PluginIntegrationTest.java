@@ -329,6 +329,95 @@ public class PluginIntegrationTest {
         System.out.println("  PASS: Slug validation works correctly");
     }
 
+    @Test
+    @DisplayName("Test 11: previewUrl only for packages with root index.html")
+    void testPreviewUrlRequiresIndexHtml() throws Exception {
+        System.out.println("\n=== Test 11: previewUrl requires index.html ===");
+
+        // website 包（带 index.html）：/showcase/{slug}/ 可打开，保留预览地址
+        Path siteZip = tempDir.resolve("site.zip");
+        try (var zos = new java.util.zip.ZipOutputStream(new FileOutputStream(siteZip.toFile()))) {
+            zos.putNextEntry(new java.util.zip.ZipEntry("index.html"));
+            zos.write("<html></html>".getBytes());
+            zos.closeEntry();
+        }
+        SkillVo site = skillService.uploadZip(
+            createFilePart(Files.readAllBytes(siteZip), "site.zip"),
+            "Site Demo", "site-demo", "web", null, null, List.of()
+        ).block();
+        assert site != null : "Website zip should upload";
+        assert "/showcase/site-demo/".equals(site.previewUrl())
+            : "Website package should keep previewUrl";
+
+        // skillhub 包（只有 SKILL.md，没有 index.html）：/showcase/{slug}/ 是 404，
+        // previewUrl 必须为 null，控制台的预览按钮随之禁用
+        Path hubZip = tempDir.resolve("hub.zip");
+        try (var zos = new java.util.zip.ZipOutputStream(new FileOutputStream(hubZip.toFile()))) {
+            zos.putNextEntry(new java.util.zip.ZipEntry("SKILL.md"));
+            zos.write("# demo".getBytes());
+            zos.closeEntry();
+        }
+        SkillVo hub = skillService.uploadZip(
+            createFilePart(Files.readAllBytes(hubZip), "hub.zip"),
+            "Hub Demo", "hub-demo", "ai", null, null, List.of()
+        ).block();
+        assert hub != null : "skillhub zip should upload";
+        assert hub.previewUrl() == null
+            : "Package without index.html must not expose a previewUrl";
+        assert "SKILL.md".equals(hub.entryFile()) : "Entry file should be SKILL.md";
+
+        System.out.println("  PASS: previewUrl only present for index.html packages");
+    }
+
+    @Test
+    @DisplayName("Test 12: updateZip swaps content without losing the old one")
+    void testUpdateZipSwapsAtomically() throws Exception {
+        System.out.println("\n=== Test 12: updateZip atomic swap ===");
+
+        SkillVo first = skillService.uploadZip(
+            createFilePart(zipWith("index.html", "<html>v1</html>"), "v1.zip"),
+            "Swap Demo", "swap-demo", "web", null, null, List.of()
+        ).block();
+        assert first != null : "first upload should succeed";
+
+        Skill existing = new Skill();
+        existing.getMetadata().setName("swap-demo");
+        existing.getMetadata().setVersion(1L);
+        existing.setSpec(new Skill.Spec());
+        existing.getSpec().setSourceType("zip");
+        existing.getSpec().setZipPath(tempDir.resolve("swap-demo").toString());
+        when(client.fetch(eq(Skill.class), eq("swap-demo"))).thenReturn(Mono.just(existing));
+
+        SkillVo updated = skillService.updateZip("swap-demo",
+            createFilePart(zipWith("index.html", "<html>v2</html>"), "v2.zip"),
+            "Swap Demo v2", null, null, null
+        ).block();
+        assert updated != null : "update zip should succeed";
+        assert "<html>v2</html>".equals(
+            Files.readString(tempDir.resolve("swap-demo/index.html")))
+            : "new content should be in place";
+        // 旧目录已通过备份清理，不应留下 .tmp / .bak 残留
+        try (var list = Files.list(tempDir)) {
+            long junk = list.filter(p -> {
+                String n = p.getFileName().toString();
+                return n.startsWith("swap-demo.tmp-") || n.startsWith("swap-demo.bak-");
+            }).count();
+            assert junk == 0 : "no tmp/bak leftovers expected";
+        }
+
+        System.out.println("  PASS: updateZip swapped content atomically");
+    }
+
+    private byte[] zipWith(String entryName, String content) throws IOException {
+        var bos = new ByteArrayOutputStream();
+        try (var zos = new java.util.zip.ZipOutputStream(bos)) {
+            zos.putNextEntry(new java.util.zip.ZipEntry(entryName));
+            zos.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+        return bos.toByteArray();
+    }
+
     private FilePart createFilePart(byte[] content, String filename) {
         FilePart part = mock(FilePart.class);
         when(part.filename()).thenReturn(filename);

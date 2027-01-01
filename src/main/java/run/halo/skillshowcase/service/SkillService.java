@@ -326,9 +326,8 @@ public class SkillService {
                     "zip must contain an index.html (website package) or a markdown entry "
                         + "(SKILL.md / README.md) in its root or single top-level directory");
             }
-            // Validation passed: swap the new content in.
-            storage.deleteQuietly(skillDir);
-            Files.move(tmpDir, skillDir);
+            // Validation passed: 先备份旧目录再换入新内容，中途失败可恢复，不会丢光旧文件
+            storage.swapDir(tmpDir, skillDir);
 
             Skill.Spec spec = existing.getSpec();
             if (displayName != null && !displayName.isBlank()) {
@@ -425,7 +424,11 @@ public class SkillService {
     private SkillVo toVo(Skill s, Map<String, SkillCategoryVo> catMap) {
         String previewUrl = null;
         if (isPackageType(s.getSpec().getSourceType())) {
-            previewUrl = "/showcase/" + s.getMetadata().getName() + "/";
+            // 只有包根目录带 index.html 才有可打开的预览页，否则 /showcase/{slug}/ 是 404
+            Path dir = storage.skillDir(s.getMetadata().getName());
+            if (Files.isRegularFile(dir.resolve("index.html"))) {
+                previewUrl = "/showcase/" + s.getMetadata().getName() + "/";
+            }
         } else if ("external".equals(s.getSpec().getSourceType())) {
             previewUrl = s.getSpec().getExternalUrl();
         } else {
@@ -665,9 +668,13 @@ public class SkillService {
         return listTree(root, root, "");
     }
 
-    private static boolean isHiddenOrMeta(Path p) {
-        String n = p.getFileName().toString();
+    /** 文件树与对外文件服务共用：隐藏文件 / macOS 元数据一律不展示。 */
+    public static boolean isHiddenOrMetaName(String n) {
         return n.startsWith(".") || n.equals("__MACOSX");
+    }
+
+    private static boolean isHiddenOrMeta(Path p) {
+        return isHiddenOrMetaName(p.getFileName().toString());
     }
 
     private static List<SkillFileNode> listTree(Path root, Path dir, String prefix) {

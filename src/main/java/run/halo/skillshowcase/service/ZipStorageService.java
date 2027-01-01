@@ -46,4 +46,33 @@ public class ZipStorageService {
             log.warn("[skill-showcase] failed to delete {}: {}", p, e.getMessage());
         }
     }
+
+    /**
+     * 用「旧目录改名备份 → 新目录就位 → 删备份」的方式替换目录内容；
+     * 新目录就位失败时把备份挪回去恢复旧内容，避免旧内容先被删掉而丢失。
+     */
+    public void swapDir(Path newDir, Path targetDir) throws IOException {
+        Path bakDir = targetDir.resolveSibling(
+            targetDir.getFileName().toString() + ".bak-" + Long.toHexString(System.nanoTime()));
+        boolean oldMoved = false;
+        try {
+            if (Files.exists(targetDir)) {
+                Files.move(targetDir, bakDir);
+                oldMoved = true;
+            }
+            Files.move(newDir, targetDir);
+        } catch (IOException e) {
+            // 新目录没有就位成功：恢复旧目录
+            if (oldMoved && !Files.exists(targetDir) && Files.exists(bakDir)) {
+                try {
+                    Files.move(bakDir, targetDir);
+                } catch (IOException restoreFailed) {
+                    log.warn("[skill-showcase] failed to restore {}: {}",
+                        bakDir, restoreFailed.getMessage());
+                }
+            }
+            throw e;
+        }
+        deleteQuietly(bakDir);
+    }
 }

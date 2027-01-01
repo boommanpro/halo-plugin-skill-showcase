@@ -416,8 +416,8 @@ public class GitHubImportService {
         try {
             Files.createDirectories(tmpDir.getParent());
             Files.move(pkg.dir(), tmpDir);
-            storage.deleteQuietly(skillDir);
-            moveDir(tmpDir, skillDir);
+            // 失败可回滚的目录替换：旧内容先备份，新内容就位后才删备份
+            storage.swapDir(tmpDir, skillDir);
         } catch (IOException e) {
             storage.deleteQuietly(tmpDir);
             throw new ServerWebInputException("替换技能文件失败：" + e.getMessage());

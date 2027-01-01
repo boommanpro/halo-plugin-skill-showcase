@@ -1,8 +1,11 @@
 package run.halo.skillshowcase.endpoint;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -335,6 +338,12 @@ public class PublicShowcaseRouter implements RouterFunction<ServerResponse> {
         if (safe == null) {
             return ServerResponse.badRequest().bodyValue("invalid path");
         }
+        // 隐藏文件（.env / .git/config / .DS_Store 等）不对外提供，与文件树的过滤保持一致
+        for (String seg : safe.split("/")) {
+            if (SkillService.isHiddenOrMetaName(seg)) {
+                return ServerResponse.notFound().build();
+            }
+        }
         // 仅已发布的包技能（ZIP 上传 / GitHub 导入）允许对外提供文件，防止草稿内容被匿名访问
         return skillService.getPublicByName(name)
             .filter(s -> SkillService.isPackageType(s.sourceType()))
@@ -349,12 +358,31 @@ public class PublicShowcaseRouter implements RouterFunction<ServerResponse> {
             .switchIfEmpty(ServerResponse.notFound().build());
     }
 
+    /**
+     * 包文件跑在博客主域上但内容可能来自第三方，因此必须做来源隔离：
+     * nosniff 防止 MIME 嗅探，HTML / SVG / XML 按类型加 CSP sandbox（HTML 刻意
+     * 不带 allow-same-origin），并允许 sandbox 里的 opaque origin 页面 fetch
+     * 同包内的兄弟文件（这些文件本身就是公开内容）。
+     */
     private Mono<ServerResponse> writeFile(Path file) {
+        String filename = file.getFileName().toString();
         Resource resource = new FileSystemResource(file);
         MediaType mediaType = MediaType.parseMediaType(
-            ZipExtractorService.guessContentType(file.getFileName().toString()));
-        return ServerResponse.ok()
-            .contentType(mediaType)
-            .bodyValue(resource);
+            ZipExtractorService.guessContentType(filename));
+        ServerResponse.BodyBuilder builder = ServerResponse.ok()
+            .header("X-Content-Type-Options", "nosniff")
+            .contentType(mediaType);
+        String sandbox = ZipExtractorService.sandboxPolicyFor(filename);
+        if (sandbox != null) {
+            builder.header("Content-Security-Policy", sandbox);
+        }
+        builder.header("Access-Control-Allow-Origin", "null");
+        try {
+            builder.header("Last-Modified", DateTimeFormatter.RFC_1123_DATE_TIME.format(
+                Files.getLastModifiedTime(file).toInstant().atZone(ZoneOffset.UTC)));
+        } catch (IOException ignored) {
+            // 拿不到修改时间就跳过 Last-Modified，不影响响应
+        }
+        return builder.bodyValue(resource);
     }
 }

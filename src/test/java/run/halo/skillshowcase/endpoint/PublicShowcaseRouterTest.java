@@ -142,6 +142,62 @@ class PublicShowcaseRouterTest {
     }
 
     @Test
+    void hiddenFilesAreNotFound() throws Exception {
+        SkillVo demo = skill("demo", "zip");
+        Files.writeString(skillDir.resolve(".env"), "SECRET=1");
+        Files.createDirectories(skillDir.resolve(".git"));
+        Files.writeString(skillDir.resolve(".git/config"), "[core]");
+        Files.writeString(skillDir.resolve(".DS_Store"), "junk");
+        when(skillService.getPublicByName("demo")).thenReturn(Mono.just(demo));
+
+        // 与文件树一致的隐藏文件过滤：直接拼 URL 也读不到
+        assertThat(serve("/showcase/demo/.env")).isEqualTo(NOT_FOUND);
+        assertThat(serve("/showcase/demo/.git/config")).isEqualTo(NOT_FOUND);
+        assertThat(serve("/showcase/demo/.DS_Store")).isEqualTo(NOT_FOUND);
+        // 根 index 预览不受影响
+        Files.writeString(skillDir.resolve("index.html"), "<html></html>");
+        assertThat(serve("/showcase/demo/")).isEqualTo(OK);
+    }
+
+    @Test
+    void fileResponsesCarryIsolationHeaders() throws Exception {
+        SkillVo site = skill("site", "zip");
+        Files.writeString(skillDir.resolve("index.html"), "<html></html>");
+        Files.writeString(skillDir.resolve("chart.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>");
+        Files.writeString(skillDir.resolve("data.json"), "{}");
+        when(skillService.getPublicByName("site")).thenReturn(Mono.just(site));
+
+        ServerResponse html = handle("/showcase/site/index.html");
+        assertThat(html.statusCode().value()).isEqualTo(OK);
+        assertThat(html.headers().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+        // HTML 是第三方内容：sandbox 但刻意不带 allow-same-origin
+        assertThat(html.headers().getFirst("Content-Security-Policy"))
+            .isEqualTo("sandbox allow-scripts allow-forms allow-popups allow-modals");
+        assertThat(html.headers().getFirst("Access-Control-Allow-Origin")).isEqualTo("null");
+        assertThat(html.headers().getFirst("Last-Modified")).isNotNull();
+
+        ServerResponse svg = handle("/showcase/site/chart.svg");
+        assertThat(svg.headers().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+        assertThat(svg.headers().getFirst("Content-Security-Policy")).isEqualTo("sandbox");
+        assertThat(svg.headers().getFirst("Access-Control-Allow-Origin")).isEqualTo("null");
+
+        // 其他类型：nosniff + 跨域允许，但不需要 sandbox
+        ServerResponse json = handle("/showcase/site/data.json");
+        assertThat(json.statusCode().value()).isEqualTo(OK);
+        assertThat(json.headers().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+        assertThat(json.headers().getFirst("Content-Security-Policy")).isNull();
+        assertThat(json.headers().getFirst("Access-Control-Allow-Origin")).isEqualTo("null");
+
+        // 根 index 走同一个 writeFile，也要带上隔离头
+        ServerResponse index = handle("/showcase/site/");
+        assertThat(index.statusCode().value()).isEqualTo(OK);
+        assertThat(index.headers().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+        assertThat(index.headers().getFirst("Content-Security-Policy"))
+            .isEqualTo("sandbox allow-scripts allow-forms allow-popups allow-modals");
+        assertThat(index.headers().getFirst("Access-Control-Allow-Origin")).isEqualTo("null");
+    }
+
+    @Test
     void nonPackageSkillsAreNotFound() throws Exception {
         SkillVo notes = skill("notes", "markdown");
         when(skillService.getPublicByName("notes")).thenReturn(Mono.just(notes));

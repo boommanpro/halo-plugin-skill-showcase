@@ -310,7 +310,13 @@ onMounted(async () => {
             <td>
               <VSpace spacing="sm" :wrap="true">
                 <VButton size="sm" @click="openEdit(skill)">编辑</VButton>
-                <VButton size="sm" @click="previewSkill(skill)">预览</VButton>
+                <VButton
+                  size="sm"
+                  :disabled="!skill.previewUrl"
+                  @click="previewSkill(skill)"
+                >
+                  预览
+                </VButton>
                 <VButton
                   v-if="skill.sourceType === 'zip'"
                   size="sm"
